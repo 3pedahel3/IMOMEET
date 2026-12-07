@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+*.db
+*.db-*
+apps/api/uploads/*
+!apps/api/uploads/.gitkeep
+.expo/
+apps/mobile/web-build/
+*.log
