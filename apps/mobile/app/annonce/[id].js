@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { api, payAndWait } from '../../src/api';
 import { useAuth } from '../../src/auth';
-import { Button, C, ErrorText, Input, Loading, fcfa, moveOutLabel, s, useMeta } from '../../src/ui';
+import { Button, C, ErrorText, Input, Loading, ReportLink, fcfa, moveOutLabel, s, useMeta } from '../../src/ui';
 
 export default function ListingDetail() {
   const { id } = useLocalSearchParams();
@@ -149,6 +149,7 @@ export default function ListingDetail() {
           </View>
         )}
         <ErrorText error={error} />
+        {user && !l.is_owner && <ReportLink type="listing" id={l.id} label="Signaler cette annonce" />}
       </View>
     </ScrollView>
   );

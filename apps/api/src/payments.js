@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { one, run, tx } from './db.js';
+import { notify } from './notify.js';
 
 const CINETPAY_BASE = 'https://api-checkout.cinetpay.com/v2';
 
@@ -10,10 +11,11 @@ export const newTransactionId = () => `IMO${Date.now()}${crypto.randomBytes(3).t
  * Crée un paiement en base puis l'initialise chez le prestataire.
  * Retourne la ligne payments (avec payment_url vers la page de paiement).
  */
-export async function createPayment({ user, purpose, contextType, contextId, amount, description, returnUrl }) {
+export async function createPayment({ user, purpose, contextType, contextId, amount, description, returnUrl, origin }) {
+  const base = origin || config.webPublicUrl;
   if (!Number.isInteger(amount) || amount <= 0) throw new Error('Montant invalide');
   // Pas de redirection ouverte : seulement vers l'app web ou l'app mobile
-  if (returnUrl && !(returnUrl.startsWith(config.webPublicUrl) || /^(exp|exps|imomeet):\/\//.test(returnUrl))) returnUrl = null;
+  if (returnUrl && !(returnUrl.startsWith(base) || returnUrl.startsWith(config.webPublicUrl) || /^(exp|exps|imomeet):\/\//.test(returnUrl))) returnUrl = null;
   const provider = config.payment.provider;
   const transactionId = newTransactionId();
   const { lastInsertRowid } = run(
@@ -36,8 +38,8 @@ export async function createPayment({ user, purpose, contextType, contextId, amo
         amount,
         currency: 'XOF',
         description: (description || 'Paiement IMOMEET').replace(/[^\p{L}\p{N} ]/gu, ' ').slice(0, 100),
-        notify_url: `${config.apiPublicUrl}/api/payments/cinetpay/notify`,
-        return_url: `${config.webPublicUrl}/paiement/retour?pid=${paymentId}`,
+        notify_url: `${base}/api/payments/cinetpay/notify`,
+        return_url: `${base}/paiement/retour?pid=${paymentId}`,
         channels: 'ALL',
         lang: 'FR',
         customer_name: user.name,
@@ -53,7 +55,7 @@ export async function createPayment({ user, purpose, contextType, contextId, amo
     paymentUrl = data.data.payment_url;
   } else {
     // Mode simulation : page de paiement servie par l'API elle-même
-    paymentUrl = `${config.apiPublicUrl}/api/payments/simulate/${transactionId}`;
+    paymentUrl = `${base}/api/payments/simulate/${transactionId}`;
   }
   run('UPDATE payments SET payment_url = ? WHERE id = ?', paymentUrl, paymentId);
   return one('SELECT * FROM payments WHERE id = ?', paymentId);
@@ -88,6 +90,7 @@ export function markPaid(paymentId, method) {
     if (!p || p.status === 'paid') return p;
     run(`UPDATE payments SET status = 'paid', paid_at = datetime('now'), method = ? WHERE id = ?`, method, p.id);
     fulfill(p);
+    notify(p.user_id, { type: 'paiement', title: `Paiement confirmé : ${p.amount.toLocaleString('fr-FR')} FCFA`, body: method ? `Payé par ${method}` : null, link: `/paiement/retour?pid=${p.id}` });
     return one('SELECT * FROM payments WHERE id = ?', p.id);
   });
 }
@@ -112,6 +115,7 @@ function fulfill(p) {
           `UPDATE takeovers SET status = 'caution_sequestree', payment_id = ?, commission_amount = ?, payout_amount = ?, updated_at = datetime('now') WHERE id = ?`,
           p.id, commission, t.deposit_amount - commission, t.id,
         );
+        notify(t.outgoing_id, { type: 'reprise', title: 'Caution versée par votre repreneur', body: 'Elle est sécurisée par IMOMEET et vous sera reversée à la remise des clés.', link: '/mon-espace#reprises' });
         // Caution versée : les deux parties doivent se rencontrer pour la remise des clés
         run(
           `INSERT OR IGNORE INTO unlocks (user_id, context_type, context_id, kind, payment_id) VALUES (?, 'listing', ?, 'contact', ?)`,
@@ -132,6 +136,8 @@ function postUnlockNotice(p) {
     p.context_type, p.context_id, p.user_id,
   );
   if (!conv) return;
+  const owner = one('SELECT owner_id FROM conversations WHERE id = ?', conv.id);
+  notify(owner.owner_id, { type: 'contact', title: 'Un intéressé a débloqué votre contact', body: 'Il va vous appeler pour organiser la visite.', link: `/messages/${conv.id}` });
   run(
     `INSERT INTO messages (conversation_id, sender_id, body, is_system) VALUES (?, ?, ?, 1)`,
     conv.id, p.user_id,

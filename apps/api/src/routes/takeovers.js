@@ -5,7 +5,8 @@ import { HttpError, requireAuth, publicProfile } from '../auth.js';
 import { config } from '../config.js';
 import { createPayment } from '../payments.js';
 import { TAKEOVER_STATUSES } from '../constants.js';
-import { int } from '../util.js';
+import { int, origin } from '../util.js';
+import { notify } from '../notify.js';
 
 /**
  * Reprise de logement (annonce de déménagement) :
@@ -15,7 +16,7 @@ export const router = Router();
 
 const ACTIVE = "('demandee','acceptee','approuvee','caution_sequestree')";
 
-function serialize(t, viewerId) {
+function serialize(t, viewerId, req) {
   const listing = one('SELECT id, title, commune, quartier, price, deposit_amount, move_out_date FROM listings WHERE id = ?', t.listing_id);
   const out = {
     id: t.id,
@@ -36,7 +37,7 @@ function serialize(t, viewerId) {
   };
   // Le locataire sortant transmet ce lien au propriétaire (SMS / WhatsApp) pour recueillir son accord
   if (viewerId === t.outgoing_id && t.landlord_token && t.status === 'acceptee') {
-    out.landlord_link = `${config.webPublicUrl}/accord/${t.landlord_token}`;
+    out.landlord_link = `${req ? origin(req) : config.webPublicUrl}/accord/${t.landlord_token}`;
   }
   return out;
 }
@@ -76,15 +77,16 @@ router.post('/listing/:listingId', requireAuth, (req, res) => {
     // Ouvre la conversation anonyme si elle n'existe pas
     run('INSERT OR IGNORE INTO conversations (context_type, context_id, requester_id, owner_id) VALUES (?, ?, ?, ?)', 'listing', l.id, req.user.id, l.owner_id);
     const created = one('SELECT * FROM takeovers WHERE id = ?', Number(lastInsertRowid));
+    notify(l.owner_id, { type: 'reprise', title: 'Nouvelle demande de reprise de votre logement', body: l.title, link: '/mon-espace#reprises' });
     systemMessage(created, 'Demande de reprise du logement envoyée. Le locataire sortant doit l\'accepter, puis le propriétaire doit donner son accord.');
     return created;
   });
-  res.status(201).json(serialize(t, req.user.id));
+  res.status(201).json(serialize(t, req.user.id, req));
 });
 
 router.get('/', requireAuth, (req, res) => {
   const rows = all('SELECT * FROM takeovers WHERE applicant_id = ? OR outgoing_id = ? ORDER BY updated_at DESC', req.user.id, req.user.id);
-  res.json(rows.map((t) => serialize(t, req.user.id)));
+  res.json(rows.map((t) => serialize(t, req.user.id, req)));
 });
 
 router.get('/:id', requireAuth, (req, res) => res.json(serialize(load(req), req.user.id)));
@@ -96,7 +98,8 @@ router.post('/:id/accept', requireAuth, (req, res) => {
   if (t.status !== 'demandee') throw new HttpError(409, 'Cette demande n\'est plus en attente');
   t = setStatus(t, 'acceptee', ', landlord_token = ?', [crypto.randomBytes(16).toString('hex')]);
   systemMessage(t, 'Le locataire sortant a accepté la reprise. En attente de l\'accord du propriétaire.');
-  res.json(serialize(t, req.user.id));
+  notify(t.applicant_id, { type: 'reprise', title: 'Le locataire sortant a accepté votre demande', body: 'En attente de l\'accord du propriétaire.', link: '/mon-espace#reprises' });
+  res.json(serialize(t, req.user.id, req));
 });
 
 router.post('/:id/refuse', requireAuth, (req, res) => {
@@ -105,7 +108,8 @@ router.post('/:id/refuse', requireAuth, (req, res) => {
   if (!['demandee', 'acceptee'].includes(t.status)) throw new HttpError(409, 'Action impossible à ce stade');
   t = setStatus(t, 'refusee');
   systemMessage(t, 'Le locataire sortant a décliné la demande de reprise.');
-  res.json(serialize(t, req.user.id));
+  notify(t.applicant_id, { type: 'reprise', title: 'Demande de reprise déclinée', link: '/mon-espace#reprises' });
+  res.json(serialize(t, req.user.id, req));
 });
 
 router.post('/:id/cancel', requireAuth, (req, res) => {
@@ -114,7 +118,8 @@ router.post('/:id/cancel', requireAuth, (req, res) => {
   if (!['demandee', 'acceptee', 'approuvee'].includes(t.status)) throw new HttpError(409, 'Annulation impossible : la caution est déjà versée');
   t = setStatus(t, 'annulee');
   systemMessage(t, 'Le demandeur a annulé sa demande de reprise.');
-  res.json(serialize(t, req.user.id));
+  notify(t.outgoing_id, { type: 'reprise', title: 'Une demande de reprise a été annulée', link: '/mon-espace#reprises' });
+  res.json(serialize(t, req.user.id, req));
 });
 
 // Le nouveau locataire verse la caution sur IMOMEET (séquestre)
@@ -131,6 +136,7 @@ router.post('/:id/pay', requireAuth, async (req, res) => {
     amount: t.deposit_amount,
     description: `Caution reprise logement ${t.listing_id}`,
     returnUrl: req.body?.return_url,
+    origin: origin(req),
   });
   res.status(201).json({ payment_id: p.id, payment_url: p.payment_url, amount: p.amount, status: p.status });
 });
@@ -141,13 +147,14 @@ router.post('/:id/confirm-keys', requireAuth, (req, res) => {
   if (t.applicant_id !== req.user.id) throw new HttpError(403, 'Réservé au nouveau locataire');
   if (t.status !== 'caution_sequestree') throw new HttpError(409, 'La caution n\'est pas encore versée');
   t = tx(() => {
-    const updated = setStatus(t, 'finalisee');
+    const updated = setStatus(t, 'finalisee', ", payout_status = 'pending'");
     run("UPDATE listings SET status = 'louee' WHERE id = ?", t.listing_id);
     run(`UPDATE takeovers SET status = 'annulee', updated_at = datetime('now') WHERE listing_id = ? AND id <> ? AND status IN ('demandee','acceptee','approuvee')`, t.listing_id, t.id);
     return updated;
   });
+  notify(t.outgoing_id, { type: 'reprise', title: 'Remise des clés confirmée', body: `${t.payout_amount} FCFA vont vous être reversés.`, link: '/mon-espace#reprises' });
   systemMessage(t, `Remise des clés confirmée. ${t.payout_amount} FCFA de caution sont reversés au locataire sortant.`);
-  res.json(serialize(t, req.user.id));
+  res.json(serialize(t, req.user.id, req));
 });
 
 /* ---------- Espace propriétaire (sans compte, via lien sécurisé) ---------- */
@@ -187,6 +194,9 @@ landlordRouter.post('/:token/decision', (req, res) => {
     approve ? 'approuvee' : 'rejetee_proprietaire', comment, t.id,
   );
   t = one('SELECT * FROM takeovers WHERE id = ?', t.id);
+  for (const uid of [t.applicant_id, t.outgoing_id]) {
+    notify(uid, { type: 'reprise', title: approve ? 'Le propriétaire a approuvé la reprise' : 'Le propriétaire a refusé la reprise', body: comment, link: '/mon-espace#reprises' });
+  }
   systemMessage(t, approve
     ? 'Le propriétaire a approuvé la reprise. Le nouveau locataire peut verser la caution en toute sécurité sur IMOMEET.'
     : 'Le propriétaire a refusé la reprise du logement.');

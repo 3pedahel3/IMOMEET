@@ -9,6 +9,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'imomeet-'));
 process.env.DB_FILE = path.join(tmp, 'test.db');
 process.env.UPLOAD_DIR = path.join(tmp, 'uploads');
 process.env.PAYMENT_PROVIDER = 'simulation';
+process.env.ADMIN_PHONE = '0700000000';
+process.env.ADMIN_PASSWORD = 'admin-test-123';
 
 const { createApp } = await import('../src/app.js');
 const { maskContacts } = await import('../src/privacy.js');
@@ -141,4 +143,48 @@ test('marketplace et artisans', async () => {
   assert.equal((await api('GET', '/api/services?trade=plombier&commune=Cocody&available=1')).data.length, 1);
   await api('PATCH', `/api/services/${s.data.id}`, { available_now: false }, ar.data.token);
   assert.equal((await api('GET', '/api/services?trade=plombier&available=1')).data.length, 0);
+});
+
+test('administration : signalement, suspension, tarifs, reversement de caution, notifications', async () => {
+  const admin = (await api('POST', '/api/auth/login', { phone: '0700000000', password: 'admin-test-123' })).data;
+  assert.equal(admin.user.is_admin, 1);
+  const A = admin.token;
+  const user = await api('POST', '/api/auth/register', { name: 'Fraudeur', phone: '0708080808', password: 'secret12', role: 'demarcheur' });
+  const victim = await api('POST', '/api/auth/register', { name: 'Victime', phone: '0709080808', password: 'secret12' });
+  assert.equal((await api('GET', '/api/admin/stats', null, user.data.token)).status, 403);
+
+  const l = await api('POST', '/api/listings', { kind: 'location', title: 'Faux appart', property_type: 'studio', commune: 'Plateau', price: 50000 }, user.data.token);
+  const rep = await api('POST', '/api/reports', { target_type: 'listing', target_id: l.data.id, reason: 'arnaque', details: 'Demande un acompte' }, victim.data.token);
+  assert.equal(rep.status, 201);
+
+  const stats = await api('GET', '/api/admin/stats', null, A);
+  assert.equal(stats.status, 200);
+  assert.ok(stats.data.reports_open >= 1);
+  assert.ok(stats.data.escrow.payouts_pending >= 475000);
+
+  const reports = await api('GET', '/api/admin/reports', null, A);
+  const r = reports.data.find((x) => x.target_id === l.data.id);
+  assert.equal(r.target.label, 'Faux appart');
+  await api('PATCH', `/api/admin/reports/${r.id}`, { status: 'traite', action: 'suspend_target', admin_note: 'Annonce frauduleuse' }, A);
+  assert.equal((await api('GET', `/api/listings/${l.data.id}`, null, victim.data.token)).status, 404);
+  const notif = await api('GET', '/api/notifications', null, victim.data.token);
+  assert.ok(notif.data.items.some((n) => n.type === 'moderation'));
+
+  // Suspension d'un compte : il ne peut plus se connecter
+  await api('PATCH', `/api/admin/users/${user.data.user.id}`, { status: 'suspended' }, A);
+  assert.equal((await api('POST', '/api/auth/login', { phone: '0708080808', password: 'secret12' })).status, 403);
+  assert.equal((await api('GET', '/api/auth/me', null, user.data.token)).status, 401);
+
+  // Tarifs modifiables
+  const set = await api('PUT', '/api/admin/settings', { fees: { contact_listing: 2500 } }, A);
+  assert.equal(set.data.fees.contact_listing, 2500);
+  assert.equal((await api('GET', '/api/meta')).data.fees.contact_listing, 2500);
+
+  // Reversement de la caution de la reprise finalisée du premier test
+  const pending = await api('GET', '/api/admin/takeovers?payout=pending', null, A);
+  assert.equal(pending.data.length, 1);
+  const payout = await api('POST', `/api/admin/takeovers/${pending.data[0].id}/payout`, { reference: 'OM-123456' }, A);
+  assert.equal(payout.status, 200);
+  assert.equal((await api('GET', '/api/admin/takeovers?payout=pending', null, A)).data.length, 0);
+  assert.ok((await api('GET', '/api/admin/logs', null, A)).data.length >= 3);
 });

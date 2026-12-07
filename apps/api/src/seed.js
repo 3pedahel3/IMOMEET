@@ -1,10 +1,11 @@
 // Données de démonstration. Usage : npm run seed (efface et recrée les données).
 import bcrypt from 'bcryptjs';
 import { db, run, one } from './db.js';
+import { ensureAdmin } from './settings.js';
 
 const PASSWORD = 'imomeet123';
 
-db.exec(`DELETE FROM messages; DELETE FROM conversations; DELETE FROM unlocks; DELETE FROM takeovers; DELETE FROM payments;
+db.exec(`DELETE FROM notifications; DELETE FROM reports; DELETE FROM admin_log; DELETE FROM messages; DELETE FROM conversations; DELETE FROM unlocks; DELETE FROM takeovers; DELETE FROM payments;
 DELETE FROM favorites; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM products; DELETE FROM services; DELETE FROM users;
 DELETE FROM sqlite_sequence;`);
 
@@ -71,6 +72,8 @@ for (const s of [
   );
 }
 
+ensureAdmin();
+run('UPDATE listings SET featured = 1 WHERE id IN (1, 4)');
 console.log(`Données de démo créées : ${one('SELECT COUNT(*) n FROM listings').n} annonces, ${one('SELECT COUNT(*) n FROM products').n} articles, ${one('SELECT COUNT(*) n FROM services').n} services.`);
 console.log(`Comptes de démo (mot de passe : ${PASSWORD}) :`);
 console.log('  0701010101 Awa (déménage, Angré)   0502020202 Yao (locataire)   0103030303 Propriétaire');

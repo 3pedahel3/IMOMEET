@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, qs } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { Empty, ErrorBox, Field, Loading, PayButton, Placeholder, useMeta } from '../components.jsx';
+import { Empty, ErrorBox, Field, Loading, PayButton, Placeholder, ReportButton, useMeta } from '../components.jsx';
 import { fcfa } from '../format.js';
 
 /** Contact d'un vendeur / prestataire : discussion anonyme puis déblocage payant. */
@@ -32,6 +32,7 @@ export function ContactActions({ type, item, title }) {
           Contact ({fcfa(item.contact_fee)})
         </PayButton>
       )}
+      <ReportButton type={type} id={item.id} />
       <ErrorBox error={error} />
     </div>
   );

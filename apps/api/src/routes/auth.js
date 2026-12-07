@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { one, run } from '../db.js';
-import { HttpError, signToken, requireAuth, generatePseudo } from '../auth.js';
+import { HttpError, signToken, requireAuth, generatePseudo, rateLimit } from '../auth.js';
 import { required, oneOf } from '../util.js';
 import { USER_ROLES } from '../constants.js';
 
@@ -15,9 +15,10 @@ export function normalizePhone(phone) {
   return p;
 }
 
-const me = (id) => one('SELECT id, name, pseudo, phone, email, role, is_admin, created_at FROM users WHERE id = ?', id);
+const me = (id) => one('SELECT id, name, pseudo, phone, email, role, is_admin, status, created_at FROM users WHERE id = ?', id);
+const limiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: 'Trop de tentatives. Patientez 15 minutes.' });
 
-router.post('/register', (req, res) => {
+router.post('/register', limiter, (req, res) => {
   const b = req.body || {};
   required(b, ['name', 'phone', 'password']);
   if (String(b.password).length < 6) throw new HttpError(400, 'Le mot de passe doit contenir au moins 6 caractères');
@@ -34,13 +35,15 @@ router.post('/register', (req, res) => {
   res.status(201).json({ token: signToken(user), user });
 });
 
-router.post('/login', (req, res) => {
+router.post('/login', limiter, (req, res) => {
   const b = req.body || {};
   required(b, ['phone', 'password']);
   const row = one('SELECT * FROM users WHERE phone = ?', normalizePhone(b.phone));
   if (!row || !bcrypt.compareSync(String(b.password), row.password_hash)) {
     throw new HttpError(401, 'Téléphone ou mot de passe incorrect');
   }
+  if (row.status === 'suspended') throw new HttpError(403, "Ce compte est suspendu. Contactez l'assistance IMOMEET.");
+  run("UPDATE users SET last_login_at = datetime('now') WHERE id = ?", row.id);
   const user = me(row.id);
   res.json({ token: signToken(user), user });
 });

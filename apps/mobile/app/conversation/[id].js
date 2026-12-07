@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { api, payAndWait } from '../../src/api';
-import { Button, C, ErrorText, Input, fcfa, s } from '../../src/ui';
+import { Button, C, ErrorText, Input, ReportLink, fcfa, s } from '../../src/ui';
 
 export default function Conversation() {
   const { id } = useLocalSearchParams();
@@ -64,6 +64,7 @@ export default function Conversation() {
           {conv.my_role === 'demandeur' && !conv.contact_unlocked && conv.context.contact_fee ? (
             <Button small variant="accent" title={`Débloquer le contact (${fcfa(conv.context.contact_fee)})`} onPress={unlock} />
           ) : conv.contact_unlocked ? <Text style={{ color: C.primary, fontWeight: '600' }}>Contact débloqué</Text> : null}
+          <ReportLink type="conversation" id={conv.id} />
         </View>
       )}
       <FlatList

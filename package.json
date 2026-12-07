@@ -13,6 +13,8 @@
     "dev:web": "npm run dev --workspace apps/web",
     "seed": "npm run seed --workspace apps/api",
     "test": "npm test --workspace apps/api",
-    "build:web": "npm run build --workspace apps/web"
+    "build:web": "npm run build --workspace apps/web",
+    "start": "npm run build:web && npm start --workspace apps/api",
+    "remote": "npm run build:web && node scripts/remote.mjs"
   }
 }

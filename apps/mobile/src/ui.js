@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-import { getMeta } from './api';
+import { api, getMeta } from './api';
 
 export const C = {
   primary: '#0b5d4b',
@@ -96,6 +96,31 @@ export function ListingCard({ l, meta }) {
         )}
       </View>
     </Pressable>
+  );
+}
+
+/** Signaler une annonce, un service, un article ou une conversation. */
+export function ReportLink({ type, id, label = 'Signaler' }) {
+  const meta = useMeta();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('arnaque');
+  const [details, setDetails] = useState('');
+  if (!meta) return null;
+  if (!open) return <Text onPress={() => setOpen(true)} style={{ color: C.muted, marginTop: 6 }}>⚑ {label}</Text>;
+  return (
+    <View style={{ gap: 8, backgroundColor: '#fff8f0', padding: 10, borderRadius: 10 }}>
+      <Chips options={Object.entries(meta.report_reasons)} value={reason} onChange={(v) => v && setReason(v)} />
+      <Input multiline placeholder="Précisez (facultatif)" value={details} onChangeText={setDetails} />
+      <Button small variant="accent" title="Envoyer le signalement" onPress={async () => {
+        try {
+          const r = await api('/reports', { method: 'POST', body: { target_type: type, target_id: id, reason, details } });
+          Alert.alert('Merci', r.message);
+          setOpen(false);
+        } catch (e) {
+          Alert.alert('Signalement', e.message);
+        }
+      }} />
+    </View>
   );
 }
 

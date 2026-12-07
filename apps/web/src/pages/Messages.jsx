@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { Empty, ErrorBox, Loading, PayButton } from '../components.jsx';
+import { Empty, ErrorBox, Loading, PayButton, ReportButton } from '../components.jsx';
 import { fcfa, time } from '../format.js';
 
 const CONTEXT_PATH = { listing: (id) => `/annonces/${id}`, product: () => '/materiaux', service: () => '/artisans' };
@@ -74,7 +74,8 @@ function Chat({ id }) {
             Débloquer le contact ({fcfa(conv.context.contact_fee)})
           </PayButton>
         )}
-        {conv.contact_unlocked && <span className="badge badge-green">Contact débloqué</span>}
+        {conv.contact_unlocked && <span className="badge static badge-green">Contact débloqué</span>}
+        <ReportButton type="conversation" id={conv.id} />
       </div>
       <div className="chat-body" ref={body}>
         <div className="system">Conversation anonyme : les numéros, emails et liens WhatsApp sont masqués automatiquement jusqu'au déblocage du contact.</div>

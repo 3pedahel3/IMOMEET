@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { ErrorBox, Loading, PayButton, Placeholder, useMeta } from '../components.jsx';
+import { ErrorBox, Loading, PayButton, Placeholder, ReportButton, useMeta } from '../components.jsx';
 import { date, fcfa, moveOutLabel, priceSuffix } from '../format.js';
 
 function VirtualTour({ url }) {
@@ -98,6 +98,9 @@ export default function ListingDetail() {
           <button className="btn btn-ghost" onClick={toggleFav}>{l.is_favorite ? '♥ Favori' : '♡ Favori'}</button>
         </div>
 
+        {l.is_owner && l.status === 'suspendue' && (
+          <div className="alert error">Annonce suspendue par la modération{l.moderation_note ? ` : ${l.moderation_note}` : ''}.</div>
+        )}
         {l.kind === 'demenagement' && (
           <div className="alert info">
             <b>{moveOutLabel(l.move_out_date)}</b> (départ prévu le {date(l.move_out_date)}). L'occupant actuel cherche un successeur pour reprendre le logement
@@ -208,6 +211,7 @@ export default function ListingDetail() {
             </>
           )}
           <ErrorBox error={error} />
+          {!l.is_owner && <ReportButton type="listing" id={l.id} label="Signaler cette annonce" />}
         </div>
       </aside>
     </div>

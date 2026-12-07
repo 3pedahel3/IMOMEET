@@ -13,7 +13,8 @@ import Dashboard from './pages/Dashboard.jsx';
 import Landlord from './pages/Landlord.jsx';
 import PaymentReturn from './pages/PaymentReturn.jsx';
 import { Login, Register } from './pages/Auth.jsx';
-import { RequireAuth } from './components.jsx';
+import { RequireAuth, NotificationBell } from './components.jsx';
+import Admin from './pages/Admin.jsx';
 
 function useUnread(user) {
   const [n, setN] = useState(0);
@@ -61,6 +62,8 @@ export default function App() {
             {user ? (
               <>
                 <NavLink to="/mon-espace">Mon espace</NavLink>
+                {user.is_admin ? <NavLink to="/admin" className="admin-link">Admin</NavLink> : null}
+                <NotificationBell />
                 <button className="link" onClick={logout}>Déconnexion</button>
               </>
             ) : (
@@ -82,6 +85,7 @@ export default function App() {
           <Route path="/materiaux" element={<Market />} />
           <Route path="/artisans" element={<Services />} />
           <Route path="/mon-espace" element={<RequireAuth><Dashboard /></RequireAuth>} />
+          <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
           <Route path="/accord/:token" element={<Landlord />} />
           <Route path="/paiement/retour" element={<RequireAuth><PaymentReturn /></RequireAuth>} />
           <Route path="/connexion" element={<Login />} />

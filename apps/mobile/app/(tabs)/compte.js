@@ -72,11 +72,13 @@ export default function Account() {
   const [listings, setListings] = useState([]);
   const [services, setServices] = useState([]);
   const [form, setForm] = useState('');
+  const [notifs, setNotifs] = useState({ unread: 0, items: [] });
 
   const load = useCallback(() => {
     if (!user) return;
     api('/me/listings').then(setListings).catch(() => {});
     api('/services?mine=1').then(setServices).catch(() => {});
+    api('/notifications').then(setNotifs).catch(() => {});
   }, [user]);
   useFocusEffect(load);
 
@@ -99,6 +101,23 @@ export default function Account() {
       </View>
 
       <Button title="Mes reprises de logement" onPress={() => router.push('/reprises')} />
+
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={s.h2}>Notifications{notifs.unread ? ` (${notifs.unread})` : ''}</Text>
+        {notifs.unread > 0 && <Text style={{ color: '#0b5d4b' }} onPress={async () => { await api('/notifications/read-all', { method: 'POST' }); load(); }}>Tout lire</Text>}
+      </View>
+      {notifs.items.length === 0 && <Text style={s.muted}>Aucune notification.</Text>}
+      {notifs.items.slice(0, 8).map((n) => (
+        <Text key={n.id} style={[s.panel, !n.read_at && { borderColor: '#f28c28' }]} onPress={() => {
+          if (n.link?.startsWith('/messages/')) router.push(`/conversation/${n.link.split('/').pop()}`);
+          else if (n.link?.startsWith('/mon-espace#reprises')) router.push('/reprises');
+          else if (n.link?.startsWith('/annonces/')) router.push(`/annonce/${n.link.split('/').pop()}`);
+        }}>
+          <Text style={{ fontWeight: '700' }}>{n.title}</Text>{n.body ? `
+${n.body}` : ''}
+        </Text>
+      ))}
+      {user.is_admin ? <Text style={s.muted}>Compte administrateur : l'espace d'administration est disponible sur le site web (/admin).</Text> : null}
 
       <Text style={s.h2}>Mes disponibilités (artisan / prestataire)</Text>
       {services.length === 0 && <Text style={s.muted}>Aucun service publié.</Text>}

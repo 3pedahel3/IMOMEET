@@ -17,7 +17,8 @@ function readUser(req) {
   if (!token) return null;
   try {
     const { uid } = jwt.verify(token, config.jwtSecret);
-    return one('SELECT id, name, pseudo, phone, email, role, is_admin, created_at FROM users WHERE id = ?', uid) || null;
+    const u = one('SELECT id, name, pseudo, phone, email, role, is_admin, status, created_at FROM users WHERE id = ?', uid);
+    return u && u.status !== 'suspended' ? u : null;
   } catch {
     return null;
   }
@@ -33,6 +34,27 @@ export function requireAuth(req, _res, next) {
   req.user = readUser(req);
   if (!req.user) return next(new HttpError(401, 'Connexion requise'));
   next();
+}
+
+export function requireAdmin(req, _res, next) {
+  req.user = readUser(req);
+  if (!req.user) return next(new HttpError(401, 'Connexion requise'));
+  if (!req.user.is_admin) return next(new HttpError(403, "Accès réservé à l'administration"));
+  next();
+}
+
+/** Limiteur simple en mémoire (ex. tentatives de connexion). */
+export function rateLimit({ windowMs, max, key = (req) => req.ip, message = 'Trop de tentatives, réessayez plus tard' }) {
+  const hits = new Map();
+  return (req, _res, next) => {
+    const now = Date.now();
+    const k = key(req);
+    const h = hits.get(k);
+    if (!h || h.reset < now) hits.set(k, { n: 1, reset: now + windowMs });
+    else if (++h.n > max) return next(new HttpError(429, message));
+    if (hits.size > 10000) for (const [kk, v] of hits) if (v.reset < now) hits.delete(kk);
+    next();
+  };
 }
 
 /** Profil public : jamais de nom réel, téléphone ou email. */

@@ -9,7 +9,7 @@ import { upload, absUrl, int, bool, jsonArray, required, oneOf } from '../util.j
 export const router = Router();
 
 const SORTS = {
-  recent: 'l.created_at DESC',
+  recent: 'l.featured DESC, l.created_at DESC',
   prix_asc: 'l.price ASC',
   prix_desc: 'l.price DESC',
   demenagement_proche: "COALESCE(l.move_out_date, '9999') ASC",
@@ -40,6 +40,7 @@ export function serializeListing(req, l, { full = false } = {}) {
     move_out_date: l.move_out_date,
     available_from: l.available_from,
     status: l.status,
+    featured: !!l.featured,
     views: l.views,
     created_at: l.created_at,
     photos,
@@ -58,6 +59,7 @@ export function serializeListing(req, l, { full = false } = {}) {
     if (out.virtual_tour_unlocked) out.virtual_tour_url = absUrl(req, l.virtual_tour_url);
     out.is_favorite = !!viewerId && !!one('SELECT 1 FROM favorites WHERE user_id = ? AND listing_id = ?', viewerId, l.id);
     if (isOwner) {
+      out.moderation_note = l.moderation_note;
       out.landlord_name = l.landlord_name;
       out.landlord_phone = l.landlord_phone;
     }
@@ -113,7 +115,7 @@ router.get('/stats/communes', (_req, res) => {
 
 router.get('/:id', optionalAuth, (req, res) => {
   const l = one('SELECT * FROM listings WHERE id = ?', int(req.params.id));
-  if (!l || (l.status === 'archivee' && l.owner_id !== req.user?.id)) throw new HttpError(404, 'Annonce introuvable');
+  if (!l || (['archivee', 'suspendue'].includes(l.status) && l.owner_id !== req.user?.id && !req.user?.is_admin)) throw new HttpError(404, 'Annonce introuvable');
   if (l.owner_id !== req.user?.id) run('UPDATE listings SET views = views + 1 WHERE id = ?', l.id);
   res.json(serializeListing(req, l, { full: true }));
 });
@@ -196,6 +198,7 @@ router.patch('/:id', requireAuth, listingUpload, (req, res) => {
   const data = readListingBody(req.body || {}, true);
   if (req.body?.status) {
     if (!['active', 'reservee', 'louee', 'archivee'].includes(req.body.status)) throw new HttpError(400, 'Statut invalide');
+    if (l.status === 'suspendue' && !req.user.is_admin) throw new HttpError(403, 'Annonce suspendue par la modération : contactez l’assistance');
     data.status = req.body.status;
   }
   const tour = req.files?.virtual_tour_file?.[0];

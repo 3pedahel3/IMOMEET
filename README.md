@@ -25,6 +25,30 @@ Plateforme immobilière web et mobile pour la Côte d'Ivoire : **trouvez, repren
 5. Après approbation, le nouveau locataire **verse la caution sur IMOMEET** (séquestre).
 6. À la remise des clés, il confirme : la caution est reversée au sortant (moins la commission IMOMEET, 5 % par défaut) et l'annonce passe en « louée ».
 
+## Version 2 : administration et accès à distance
+
+- **Espace administrateur** (`/admin` sur le site, réservé aux comptes administrateurs) : tableau de bord (revenus, cautions en séquestre, reversements à faire, signalements), gestion des membres (suspendre, réactiver, changer le profil), modération des annonces (suspendre avec motif, mettre en avant), matériaux et services, **reprises et cautions** (enregistrer le reversement au sortant ou rembourser le repreneur avec la référence mobile money), paiements, **tarifs modifiables en direct**, journal des actions.
+- Le compte administrateur est créé automatiquement au démarrage à partir de `ADMIN_PHONE` et `ADMIN_PASSWORD` dans `apps/api/.env` (fichier privé, jamais publié dans git).
+- **Signalements** : bouton « Signaler » sur les annonces, conversations, articles et artisans (arnaque, demande de paiement hors plateforme…).
+- **Notifications** : nouveaux messages, demandes et étapes de reprise, paiements, décisions de modération (cloche sur le site, onglet Compte sur mobile).
+- **Sécurité** : comptes suspendus bloqués, limitation des tentatives de connexion, en-têtes de sécurité, secret JWT aléatoire.
+
+### Accéder à IMOMEET depuis n'importe où
+
+```powershell
+cd E:\KOUAKOU\IMOMEET
+```
+
+```powershell
+npm run remote
+```
+
+La commande compile le site, démarre le serveur (site + API sur le port 4000) et ouvre un **tunnel Cloudflare** (`cloudflared`, déjà installé sur ce PC). L'adresse publique `https://….trycloudflare.com` s'affiche dans la fenêtre et est enregistrée dans `ADRESSE-DISTANTE.txt`. Elle fonctionne depuis n'importe quel téléphone ou ordinateur, **tant que le PC reste allumé et la fenêtre ouverte**. Elle change à chaque relance.
+
+Pour une adresse fixe et un service disponible 24 h/24 : héberger IMOMEET sur un serveur (VPS) avec un nom de domaine (ex. `imomeet.ci`), ou créer un tunnel Cloudflare nommé avec votre domaine. Dans ce cas, renseignez `PUBLIC_URL` dans `apps/api/.env`.
+
+Pour que l'application mobile utilise le serveur distant : `$env:EXPO_PUBLIC_API_URL="https://….trycloudflare.com"; npx expo start`.
+
 ## Architecture
 
 ```
@@ -123,7 +147,7 @@ Ils couvrent le masquage des coordonnées et le parcours complet : publication, 
 ## Prochaines étapes recommandées
 
 - Vérification du téléphone par **SMS OTP** à l'inscription, et vérification d'identité (KYC) des démarcheurs.
-- **Reversement automatique** de la caution au sortant via l'API de transfert CinetPay (aujourd'hui le montant à reverser est calculé et tracé, le virement reste à brancher).
-- Espace **administrateur / modération** (signalements, annonces frauduleuses, litiges de caution).
-- Notifications push (Expo Notifications) et messagerie temps réel (WebSocket) à la place du rafraîchissement toutes les 4 secondes.
+- **Reversement automatique** de la caution au sortant via l'API de transfert CinetPay (aujourd'hui l'administrateur l'effectue puis enregistre la référence dans `/admin`).
+- Notifications push sur téléphone (Expo Notifications) et SMS, messagerie temps réel (WebSocket).
+- Hébergement permanent avec nom de domaine.
 - Carte des annonces, avis et notes sur les artisans, PostgreSQL et stockage d'images (S3) quand le volume augmentera.

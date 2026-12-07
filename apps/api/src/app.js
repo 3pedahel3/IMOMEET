@@ -15,10 +15,25 @@ import { router as paymentsRouter } from './routes/payments.js';
 import { router as takeoversRouter, landlordRouter } from './routes/takeovers.js';
 import { productsRouter, servicesRouter } from './routes/market.js';
 import { router as meRouter } from './routes/me.js';
+import { router as adminRouter } from './routes/admin.js';
+import { reportsRouter, notificationsRouter, REPORT_REASONS } from './routes/community.js';
+import { loadSettings, ensureAdmin } from './settings.js';
 
 export function createApp() {
+  loadSettings();
+  ensureAdmin();
   const app = express();
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': 'geolocation=(), camera=(), microphone=()',
+    });
+    next();
+  });
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false }));
@@ -36,6 +51,7 @@ export function createApp() {
     week_days: C.WEEK_DAYS,
     payment_methods: C.PAYMENT_METHODS,
     takeover_statuses: C.TAKEOVER_STATUSES,
+    report_reasons: REPORT_REASONS,
     fees: config.fees,
     payment_provider: config.payment.provider,
   }));
@@ -49,6 +65,9 @@ export function createApp() {
   app.use('/api/products', productsRouter);
   app.use('/api/services', servicesRouter);
   app.use('/api/me', meRouter);
+  app.use('/api/reports', reportsRouter);
+  app.use('/api/notifications', notificationsRouter);
+  app.use('/api/admin', adminRouter);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Route inconnue')));
 

@@ -4,7 +4,7 @@ import { HttpError, requireAuth } from '../auth.js';
 import { config } from '../config.js';
 import { createPayment, refreshPayment, markPaid, hasUnlock } from '../payments.js';
 import { PAYMENT_METHODS } from '../constants.js';
-import { getContext, int } from '../util.js';
+import { getContext, int, origin } from '../util.js';
 
 export const router = Router();
 
@@ -40,7 +40,7 @@ router.post('/', requireAuth, async (req, res) => {
     throw new HttpError(400, 'Type de paiement invalide');
   }
   const user = one('SELECT * FROM users WHERE id = ?', req.user.id);
-  const p = await createPayment({ user, purpose, contextType: type, contextId: id, amount, description, returnUrl });
+  const p = await createPayment({ user, purpose, contextType: type, contextId: id, amount, description, returnUrl, origin: origin(req) });
   res.status(201).json(serialize(p));
 });
 
@@ -103,7 +103,7 @@ router.post('/simulate/:tx', simulationOnly, (req, res) => {
       markPaid(p.id, PAYMENT_METHODS.includes(method) ? method : 'Orange Money');
     }
   }
-  const back = p.return_url || `${config.webPublicUrl}/paiement/retour?pid=${p.id}`;
+  const back = p.return_url || `${origin(req)}/paiement/retour?pid=${p.id}`;
   const sep = back.includes('?') ? '&' : '?';
   res.redirect(303, back.includes('pid=') ? back : `${back}${sep}pid=${p.id}`);
 });

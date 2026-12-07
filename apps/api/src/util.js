@@ -24,11 +24,21 @@ export const upload = multer({
   },
 });
 
+/**
+ * Adresse publique sous laquelle le client nous joint (localhost, IP du réseau local, tunnel, domaine).
+ * PUBLIC_URL dans .env force une valeur fixe (recommandé en production derrière un domaine).
+ */
+export function origin(req) {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
+  const host = req.get('x-forwarded-host') || req.get('host');
+  return `${req.protocol}://${host}`;
+}
+
 /** Transforme un chemin /uploads/... en URL absolue (fonctionne aussi depuis le mobile sur le réseau local). */
 export function absUrl(req, url) {
   if (!url) return url;
   if (/^https?:\/\//.test(url)) return url;
-  return `${req.protocol}://${req.get('host')}${url}`;
+  return `${origin(req)}${url}`;
 }
 
 export const int = (v, def = null) => {

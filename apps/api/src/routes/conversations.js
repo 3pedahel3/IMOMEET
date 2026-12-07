@@ -4,6 +4,7 @@ import { HttpError, requireAuth, publicProfile } from '../auth.js';
 import { hasUnlock } from '../payments.js';
 import { maskContacts } from '../privacy.js';
 import { getContext, int } from '../util.js';
+import { notify } from '../notify.js';
 
 /**
  * Messagerie interne anonyme : les participants ne voient que leurs pseudos.
@@ -50,6 +51,10 @@ function addMessage(c, senderId, body) {
   const { text: safe, masked } = contactUnlocked(c) ? { text, masked: false } : maskContacts(text);
   const { lastInsertRowid } = run('INSERT INTO messages (conversation_id, sender_id, body, masked) VALUES (?, ?, ?, ?)', c.id, senderId, safe, masked ? 1 : 0);
   run("UPDATE conversations SET last_message_at = datetime('now') WHERE id = ?", c.id);
+  const sender = one('SELECT pseudo FROM users WHERE id = ?', senderId);
+  notify(senderId === c.requester_id ? c.owner_id : c.requester_id, {
+    type: 'message', title: `Nouveau message de ${sender.pseudo}`, body: safe.slice(0, 120), link: `/messages/${c.id}`,
+  });
   return one('SELECT * FROM messages WHERE id = ?', Number(lastInsertRowid));
 }
 
